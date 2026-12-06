@@ -1,0 +1,20 @@
+# Données volumineuses
+data/raw/
+data/processed/
+data/indexes/
+
+# Modèles entraînés
+models/
+checkpoints/
+*.safetensors
+*.faiss
+*.bin
+
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# Kaggle
+.ipynb_checkpoints/
