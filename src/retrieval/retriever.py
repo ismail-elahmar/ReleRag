@@ -1,5 +1,6 @@
 
 import json
+import time
 import faiss
 import numpy as np
 
@@ -7,92 +8,144 @@ from pathlib import Path
 from sentence_transformers import SentenceTransformer
 
 
-# ==========================================
-# 1. Chemins du projet
-# ==========================================
+# =====================================================
+# 1. CONFIGURATION DES CHEMINS
+# =====================================================
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 
 INDEX_DIR = ROOT_DIR / "data" / "indexes"
 
-INDEX_PATH = INDEX_DIR / "relerag.faiss"
+INDEX_PATH = INDEX_DIR / "faiss.index"
+METADATA_PATH = INDEX_DIR / "metadata_v4.jsonl"
 
-METADATA_PATH = INDEX_DIR / "metadata.jsonl"
 
-
-# ==========================================
-# 2. Charger le modèle d'embedding
-# ==========================================
+# =====================================================
+# 2. CONFIGURATION DU MODELE
+# =====================================================
 
 # IMPORTANT :
-# Utiliser exactement le même modèle que build_index.py
+# Remplacer cette valeur par le modèle EXACTEMENT utilisé
+# lors de la construction de faiss.index sur Kaggle.
+#
+# Exemple possible si l'index a été construit avec BGE-small :
+# MODEL_NAME = "BAAI/bge-small-en-v1.5"
+#
+# Ne pas utiliser BGE-base si l'index a été construit
+# avec un autre modèle.
 
-MODEL_NAME = "BAAI/bge-base-en-v1.5"
+MODEL_NAME = "BAAI/bge-small-en-v1.5"
+
+
+# =====================================================
+# 3. VERIFICATION DES FICHIERS
+# =====================================================
+
+if not INDEX_PATH.exists():
+    raise FileNotFoundError(
+        f"Index FAISS introuvable : {INDEX_PATH}"
+    )
+
+if not METADATA_PATH.exists():
+    raise FileNotFoundError(
+        f"Fichier metadata introuvable : {METADATA_PATH}"
+    )
+
+
+# =====================================================
+# 4. CHARGEMENT DU MODELE
+# =====================================================
+
+print("Chargement du modèle :", MODEL_NAME)
 
 model = SentenceTransformer(MODEL_NAME)
 
+model_dimension = model.get_sentence_embedding_dimension()
 
-# ==========================================
-# 3. Charger l'index FAISS
-# ==========================================
+print("Dimension du modèle :", model_dimension)
+
+
+# =====================================================
+# 5. CHARGEMENT DE L'INDEX FAISS
+# =====================================================
+
+print("Chargement de l'index FAISS...")
 
 index = faiss.read_index(str(INDEX_PATH))
 
+print("Index chargé avec succès.")
+print("Nombre de vecteurs :", index.ntotal)
+print("Dimension de l'index :", index.d)
 
-# ==========================================
-# 4. Charger les métadonnées
-# ==========================================
+
+# =====================================================
+# 6. CHARGEMENT DES METADONNEES
+# =====================================================
 
 metadata = []
 
-with open(
-    METADATA_PATH,
-    "r",
-    encoding="utf-8"
-) as f:
-
+with open(METADATA_PATH, "r", encoding="utf-8") as f:
     for line in f:
-        metadata.append(json.loads(line))
+        if line.strip():
+            metadata.append(json.loads(line))
 
 
-# Vérifier la correspondance
-assert index.ntotal == len(metadata), (
-    "Erreur : nombre de vecteurs différent "
-    "du nombre de métadonnées."
-)
+# =====================================================
+# 7. VERIFICATION DE COHERENCE
+# =====================================================
+
+if index.ntotal != len(metadata):
+    raise ValueError(
+        "Incohérence entre FAISS et les métadonnées : "
+        f"{index.ntotal} vecteurs contre "
+        f"{len(metadata)} métadonnées."
+    )
+
+if model_dimension != index.d:
+    raise ValueError(
+        "\nDimensions incompatibles !\n"
+        f"Dimension du modèle : {model_dimension}\n"
+        f"Dimension de FAISS : {index.d}\n\n"
+        "Utilise le modèle exact ayant servi à construire "
+        "cet index, ou reconstruis l'index avec le modèle actuel."
+    )
 
 
-# ==========================================
-# 5. Fonction de recherche
-# ==========================================
+# =====================================================
+# 8. FONCTION DE RETRIEVAL
+# =====================================================
 
 def retrieve(question, top_k=5):
 
-    # Limiter K au nombre de vecteurs disponibles
-    k = min(top_k, index.ntotal)
+    if not question or not question.strip():
+        raise ValueError("La question ne peut pas être vide.")
 
-    if k == 0:
+    if index.ntotal == 0:
         return {
             "results": [],
             "search_time_seconds": 0.0
         }
 
-    import time
+    k = min(top_k, index.ntotal)
 
     start_time = time.perf_counter()
 
-    # Embedding de la question
+    # Encodage de la question
     query_embedding = model.encode(
         [question],
         normalize_embeddings=True,
         convert_to_numpy=True
     ).astype("float32")
 
-    # Recherche FAISS
-    scores, indices = index.search(
-        query_embedding,
-        k
-    )
+    # Vérification de dimension
+    if query_embedding.shape[1] != index.d:
+        raise ValueError(
+            f"Dimension question : {query_embedding.shape[1]}, "
+            f"dimension FAISS : {index.d}"
+        )
+
+    # Recherche des chunks les plus proches
+    scores, indices = index.search(query_embedding, k)
 
     results = []
 
@@ -101,7 +154,7 @@ def retrieve(question, top_k=5):
         if idx < 0:
             continue
 
-        chunk = metadata[idx].copy()
+        chunk = metadata[int(idx)].copy()
 
         chunk["similarity_score"] = float(score)
 
@@ -115,29 +168,37 @@ def retrieve(question, top_k=5):
     }
 
 
-# ==========================================
-# 6. Tester le retriever
-# ==========================================
+# =====================================================
+# 9. TEST DU RETRIEVER
+# =====================================================
 
 if __name__ == "__main__":
 
     question = "What is machine learning?"
 
+    print("\n========== TEST RETRIEVAL ==========")
+    print("Question :", question)
+
     output = retrieve(question, top_k=5)
 
-    print("Question:", question)
+    print("\nNombre de résultats :", len(output["results"]))
 
     for i, chunk in enumerate(output["results"], 1):
 
-        print("\nChunk:", i)
+        print(f"\n========== CHUNK {i} ==========")
 
-        print("ID:", chunk.get("chunk_id"))
+        print("ID :", chunk.get("chunk_id"))
+        print("Titre :", chunk.get("title"))
+        print("Source :", chunk.get("source"))
+        print("Score :", chunk.get("similarity_score"))
 
-        print("Score:", chunk["similarity_score"])
-
-        print("Text:", chunk["text"][:300])
+        print(
+            "Texte :",
+            chunk.get("text", "")[:300]
+        )
 
     print(
-        "\nSearch time:",
-        output["search_time_seconds"]
+        "\nTemps de recherche :",
+        round(output["search_time_seconds"], 4),
+        "secondes"
     )

@@ -1,20 +1,25 @@
-# Données volumineuses
-data/raw/
-data/processed/
-data/indexes/
+# Environment
+.env
+.env.*
+!.env.example
 
-# Modèles entraînés
-models/
-checkpoints/
-*.safetensors
-*.faiss
-*.bin
-
-# Python
+# Python environment
+.venv/
+venv/
 __pycache__/
 *.pyc
-venv/
-.venv/
 
-# Kaggle
+# Datasets and indexes
+data/
+
+# Trained models
+models/
+
+# Preprocessing backups
+work/
+
+# Jupyter
 .ipynb_checkpoints/
+
+# Collection
+src/collection/
