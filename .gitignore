@@ -1,25 +1,35 @@
-# Environment
+# Secrets and local configuration
 .env
 .env.*
 !.env.example
 
-# Python environment
+# Python
 .venv/
 venv/
 __pycache__/
-*.pyc
+*.py[cod]
 
-# Datasets and indexes
-data/
+# Generated and downloaded data: keep directory structure only
+/data/raw/**
+!/data/raw/**/
+!/data/raw/**/.gitkeep
+/data/processed/**
+!/data/processed/**/
+!/data/processed/**/.gitkeep
+!/data/processed/corpus/README_corpus.txt
+/data/indexes/**
+!/data/indexes/**/
+!/data/indexes/**/.gitkeep
 
-# Trained models
-models/
+# Trained models: keep directory structure only
+/models/**
+!/models/**/
+!/models/**/.gitkeep
 
-# Preprocessing backups
-work/
+# Local work and backups
+/work/
+/data/processed/backups/
 
-# Jupyter
+# Jupyter temporary files
 .ipynb_checkpoints/
 
-# Collection
-src/collection/
